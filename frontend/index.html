@@ -1,0 +1,359 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Анализ отмен бронирований — Вариант 43</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root { --bg:#f4f6fb; --card:#fff; --text:#1e293b; --muted:#64748b; --primary:#2563eb; --danger:#ef4444; --success:#10b981; --border:#e2e8f0; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+    header { background:#0f172a; color:#fff; padding:20px 32px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+    header h1 { margin:0; font-size:20px; }
+    header p { margin:4px 0 0; color:#94a3b8; font-size:13px; }
+    .container { max-width:1240px; margin:24px auto; padding:0 20px; }
+    .controls { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px 20px; display:flex; flex-wrap:wrap; gap:16px; align-items:flex-end; margin-bottom:20px; }
+    .field { display:flex; flex-direction:column; gap:6px; }
+    .field label { font-size:12px; font-weight:600; color:var(--muted); }
+    select, button { padding:8px 12px; border-radius:8px; border:1px solid var(--border); font-size:14px; background:#fff; }
+    button { background:var(--primary); color:#fff; border:none; font-weight:600; cursor:pointer; }
+    button:hover { opacity:0.9; }
+    button.secondary { background:#475569; }
+    .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:16px; margin-bottom:20px; }
+    .kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px 20px; }
+    .kpi .label { font-size:13px; color:var(--muted); }
+    .kpi .value { font-size:26px; font-weight:700; margin-top:4px; }
+    .charts-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(480px,1fr)); gap:20px; margin-bottom:20px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; }
+    .card h2 { margin:0 0 6px; font-size:17px; }
+    .card .sub { margin:0 0 16px; font-size:13px; color:var(--muted); }
+    .chart-box { position:relative; height:320px; }
+    table { width:100%; border-collapse:collapse; font-size:14px; }
+    th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--border); }
+    th { background:#f8fafc; color:var(--muted); font-weight:600; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; background:#fee2e2; color:#b91c1c; }
+    .status-bar { font-size:13px; color:#cbd5e1; display:flex; gap:12px; align-items:center; }
+    .dot { width:9px; height:9px; border-radius:50%; background:var(--success); display:inline-block; }
+    .error-box { display:none; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; padding:12px 16px; border-radius:10px; margin-bottom:16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Анализ отмен бронирований (Вариант 43)</h1>
+      <p>Московская афиша — статистика отмен по жанрам и времени жизни бронирования</p>
+    </div>
+    <div class="status-bar">
+      <span><span class="dot" id="apiDot"></span> <span id="apiStatus">Проверка API...</span></span>
+      <a href="/docs" target="_blank" style="color:#93c5fd;text-decoration:none;">Swagger API &#8599;</a>
+    </div>
+  </header>
+  <div class="container">
+    <div id="errorBox" class="error-box"></div>
+    <div class="controls">
+      <div class="field">
+        <label for="genreFilter">Фильтр по жанру</label>
+        <select id="genreFilter"><option value="all">Все жанры</option></select>
+      </div>
+      <div class="field">
+        <label for="eventStatusFilter">Статус мероприятий</label>
+        <select id="eventStatusFilter">
+          <option value="">Все статусы</option>
+          <option value="published">Только published</option>
+          <option value="cancelled">Только cancelled</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="timeUnit">Единицы времени до отмены</label>
+        <select id="timeUnit">
+          <option value="hours">В часах</option>
+          <option value="days">В днях</option>
+        </select>
+      </div>
+      <button onclick="loadAll()">Обновить аналитику</button>
+      <button class="secondary" onclick="createAndCancelDemo()">+ Тестовая бронь и отмена</button>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="label">Всего бронирований</div><div class="value" id="kpiTotal">—</div></div>
+      <div class="kpi"><div class="label">Отменено бронирований</div><div class="value" id="kpiCancelled" style="color:var(--danger)">—</div></div>
+      <div class="kpi"><div class="label">Общая доля отмен</div><div class="value" id="kpiShare">—</div></div>
+      <div class="kpi"><div class="label">Среднее / медианное время до отмены</div><div class="value" id="kpiAvgTime" style="font-size:21px;">—</div></div>
+    </div>
+    <div class="charts-grid">
+      <div class="card">
+        <h2>Доля отмен по жанрам (%)</h2>
+        <p class="sub">Отношение отменённых броней ко всем броням в каждом жанре</p>
+        <div class="chart-box"><canvas id="genreChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Распределение времени от бронирования до отмены</h2>
+        <p class="sub">Интервал между booked_at и cancelled_at</p>
+        <div class="chart-box"><canvas id="durationChart"></canvas></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Детализация отмен по жанрам</h2>
+      <p class="sub">Сводная таблица на основе /api/v1/analytics/reservations</p>
+      <table>
+        <thead><tr><th>Жанр</th><th>Подтверждено</th><th>Отменено</th><th>Всего броней</th><th>Доля отмен</th></tr></thead>
+        <tbody id="genreTableBody"><tr><td colspan="5">Загрузка данных...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+  <script>
+    var genreChartInstance = null, durationChartInstance = null;
+    var cachedCancelled = [], eventsMap = {}, genresMap = {};
+
+    function showError(msg) {
+      var box = document.getElementById('errorBox');
+      box.style.display = msg ? 'block' : 'none';
+      box.textContent = msg || '';
+    }
+
+    async function fetchAllPages(url) {
+      var page = 1, items = [];
+      while (true) {
+        var sep = url.indexOf('?') >= 0 ? '&' : '?';
+        var res = await fetch(url + sep + 'page=' + page + '&page_size=100');
+        if (!res.ok) throw new Error('Ошибка загрузки ' + url + ': HTTP ' + res.status);
+        var json = await res.json();
+        items = items.concat(json.data || []);
+        if (!json.meta || items.length >= json.meta.total || (json.data || []).length === 0) break;
+        page++;
+      }
+      return items;
+    }
+
+    async function checkHealth() {
+      try {
+        var res = await fetch('/health/ready');
+        document.getElementById('apiDot').style.background = res.ok ? '#10b981' : '#f59e0b';
+        document.getElementById('apiStatus').textContent = res.ok ? 'Backend & DB готовы' : 'БД инициализируется...';
+      } catch (e) {
+        document.getElementById('apiDot').style.background = '#ef4444';
+        document.getElementById('apiStatus').textContent = 'Нет связи с API';
+      }
+    }
+
+    async function loadAll() {
+      showError('');
+      await checkHealth();
+      try {
+        var statusParam = document.getElementById('eventStatusFilter').value;
+        var analyticsUrl = '/api/v1/analytics/reservations?group_by=genre&metrics=reservation_count,cancelled_count'
+          + (statusParam ? '&status=' + statusParam : '');
+        var results = await Promise.all([
+          fetch('/api/v1/meta/genres'),
+          fetch(analyticsUrl),
+          fetchAllPages('/api/v1/events'),
+          fetchAllPages('/api/v1/reservations')
+        ]);
+        var genresRes = results[0], analyticsRes = results[1];
+        var eventsList = results[2], reservationsList = results[3];
+
+        if (!analyticsRes.ok) throw new Error('Аналитика недоступна (HTTP ' + analyticsRes.status + ')');
+        var genresJson = genresRes.ok ? await genresRes.json() : { data: [] };
+        genresMap = {};
+        var genreSelect = document.getElementById('genreFilter');
+        var currentSelected = genreSelect.value;
+        genreSelect.innerHTML = '<option value="all">Все жанры</option>';
+        (genresJson.data || []).forEach(function(g) {
+          genresMap[g.code] = g.name || g.label || g.code;
+          var opt = document.createElement('option');
+          opt.value = g.code;
+          opt.textContent = genresMap[g.code] + ' (' + g.code + ')';
+          genreSelect.appendChild(opt);
+        });
+        for (var i = 0; i < genreSelect.options.length; i++) {
+          if (genreSelect.options[i].value === currentSelected) { genreSelect.value = currentSelected; break; }
+        }
+
+        eventsMap = {};
+        eventsList.forEach(function(ev) { eventsMap[ev.id] = ev; });
+        var analyticsJson = await analyticsRes.json();
+        renderGenreAnalytics(analyticsJson.data || []);
+        cachedCancelled = reservationsList.filter(function(r) {
+          return r.status === 'cancelled' && r.booked_at && r.cancelled_at;
+        });
+        renderDurationDistribution();
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    function renderGenreAnalytics(rows) {
+      var totalConfirmed = 0, totalCancelled = 0;
+      var enriched = rows.map(function(row) {
+        var confirmed = Number(row.reservation_count || 0);
+        var cancelled = Number(row.cancelled_count || 0);
+        var total = confirmed + cancelled;
+        totalConfirmed += confirmed;
+        totalCancelled += cancelled;
+        return {
+          key: row.group_key,
+          label: row.group_label || genresMap[row.group_key] || row.group_key,
+          confirmed: confirmed,
+          cancelled: cancelled,
+          total: total,
+          share: total > 0 ? (cancelled / total) * 100 : 0
+        };
+      }).sort(function(a, b) { return b.share - a.share; });
+
+      var grandTotal = totalConfirmed + totalCancelled;
+      document.getElementById('kpiTotal').textContent = grandTotal;
+      document.getElementById('kpiCancelled').textContent = totalCancelled;
+      document.getElementById('kpiShare').textContent =
+        (grandTotal > 0 ? ((totalCancelled / grandTotal) * 100).toFixed(1) : '0.0') + '%';
+
+      var tbody = document.getElementById('genreTableBody');
+      if (enriched.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5">Нет данных</td></tr>';
+      } else {
+        tbody.innerHTML = enriched.map(function(r) {
+          return '<tr><td><strong>' + r.label + '</strong> (' + r.key + ')</td>'
+            + '<td>' + r.confirmed + '</td>'
+            + '<td>' + r.cancelled + '</td>'
+            + '<td>' + r.total + '</td>'
+            + '<td><span class="badge">' + r.share.toFixed(1) + '%</span></td></tr>';
+        }).join('');
+      }
+
+      var ctx = document.getElementById('genreChart').getContext('2d');
+      if (genreChartInstance) genreChartInstance.destroy();
+      genreChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: enriched.map(function(r) { return r.label; }),
+          datasets: [{
+            label: 'Доля отмен (%)',
+            data: enriched.map(function(r) { return Number(r.share.toFixed(2)); }),
+            backgroundColor: '#ef4444cc',
+            borderColor: '#dc2626',
+            borderWidth: 1,
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true, max: 100 } },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                afterLabel: function(c) {
+                  var item = enriched[c.dataIndex];
+                  return 'Отменено: ' + item.cancelled + ' из ' + item.total;
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function renderDurationDistribution() {
+      var selectedGenre = document.getElementById('genreFilter').value;
+      var unit = document.getElementById('timeUnit').value;
+      var divisor = unit === 'days' ? 86400000 : 3600000;
+      var unitLabel = unit === 'days' ? 'дн.' : 'ч.';
+
+      var filtered = cachedCancelled.filter(function(r) {
+        if (selectedGenre === 'all') return true;
+        var ev = eventsMap[r.event_id];
+        return ev && ev.genre_code === selectedGenre;
+      });
+      var durations = filtered.map(function(r) {
+        return Math.max(0, (new Date(r.cancelled_at) - new Date(r.booked_at)) / divisor);
+      }).sort(function(a, b) { return a - b; });
+
+      if (durations.length === 0) {
+        document.getElementById('kpiAvgTime').textContent = 'Нет отмен';
+      } else {
+        var sum = durations.reduce(function(s, v) { return s + v; }, 0);
+        var avg = sum / durations.length;
+        var mid = Math.floor(durations.length / 2);
+        var median = durations.length % 2 !== 0
+          ? durations[mid]
+          : (durations[mid - 1] + durations[mid]) / 2;
+        document.getElementById('kpiAvgTime').textContent =
+          avg.toFixed(1) + ' / ' + median.toFixed(1) + ' ' + unitLabel;
+      }
+
+      var buckets = unit === 'days'
+        ? [{ label: '< 1 дня', min: 0, max: 1 },
+           { label: '1–3 дня', min: 1, max: 3 },
+           { label: '3–7 дней', min: 3, max: 7 },
+           { label: '7–14 дней', min: 7, max: 14 },
+           { label: '> 14 дней', min: 14, max: Infinity }]
+        : [{ label: '< 1 часа', min: 0, max: 1 },
+           { label: '1–6 часов', min: 1, max: 6 },
+           { label: '6–24 часа', min: 6, max: 24 },
+           { label: '1–3 суток', min: 24, max: 72 },
+           { label: '> 72 часов', min: 72, max: Infinity }];
+
+      var counts = buckets.map(function(b) {
+        return durations.filter(function(d) { return d >= b.min && d < b.max; }).length;
+      });
+
+      var ctx = document.getElementById('durationChart').getContext('2d');
+      if (durationChartInstance) durationChartInstance.destroy();
+      durationChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: buckets.map(function(b) { return b.label; }),
+          datasets: [{
+            label: 'Количество отменённых броней',
+            data: counts,
+            backgroundColor: '#2563ebcc',
+            borderColor: '#1d4ed8',
+            borderWidth: 1,
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        }
+      });
+    }
+
+    async function createAndCancelDemo() {
+      try {
+        showError('');
+        var pubEvents = [];
+        Object.keys(eventsMap).forEach(function(id) {
+          var e = eventsMap[id];
+          if (e.status === 'published' && e.available_tickets > 0) pubEvents.push(e);
+        });
+        if (pubEvents.length === 0) throw new Error('Нет доступных published-событий.');
+        var target = pubEvents[Math.floor(Math.random() * pubEvents.length)];
+        var idemKey = (typeof crypto !== 'undefined' && crypto.randomUUID)
+          ? crypto.randomUUID() : String(Date.now());
+        var createRes = await fetch('/api/v1/reservations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
+          body: JSON.stringify({ event_id: target.id, quantity: 1 })
+        });
+        if (!createRes.ok) throw new Error('Ошибка создания брони: HTTP ' + createRes.status);
+        var created = await createRes.json();
+        var cancelRes = await fetch('/api/v1/reservations/' + created.id, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'cancelled' })
+        });
+        if (!cancelRes.ok) throw new Error('Ошибка отмены брони: HTTP ' + cancelRes.status);
+        await loadAll();
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    document.getElementById('genreFilter').addEventListener('change', renderDurationDistribution);
+    document.getElementById('timeUnit').addEventListener('change', renderDurationDistribution);
+    document.getElementById('eventStatusFilter').addEventListener('change', loadAll);
+    loadAll();
+  </script>
+</body>
+</html>

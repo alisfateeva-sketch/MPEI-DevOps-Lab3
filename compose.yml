@@ -1,0 +1,58 @@
+﻿services:
+  db:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PG_DB_NAME:-moscow_events}
+      POSTGRES_USER: ${PG_USER_NAME:-events_user}
+      POSTGRES_PASSWORD: ${PG_USER_PASSWORD:-events_pass}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER_NAME:-events_user} -d ${PG_DB_NAME:-moscow_events}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - app_net
+
+  backend:
+    image: ghcr.io/nelkor/moscow-events:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PG_HOST: db
+      PG_PORT: 5432
+      PG_DB_NAME: ${PG_DB_NAME:-moscow_events}
+      PG_USER_NAME: ${PG_USER_NAME:-events_user}
+      PG_USER_PASSWORD: ${PG_USER_PASSWORD:-events_pass}
+      SEED_MODE: sample
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - app_net
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+    networks:
+      - app_net
+
+volumes:
+  pg_data:
+
+networks:
+  app_net:
+    driver: bridge
