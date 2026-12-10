@@ -35,64 +35,197 @@
     .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; background:#fee2e2; color:#b91c1c; }
     .status-bar { font-size:13px; color:#cbd5e1; display:flex; gap:12px; align-items:center; }
     .dot { width:9px; height:9px; border-radius:50%; background:var(--success); display:inline-block; }
-    .error-box { display:none; background:#fef2f2; bor
-const confirmed = Number(row.reservation_count || 0), cancelled = Number(row.cancelled_count || 0), total = confirmed + cancelled;
-totalConfirmed += confirmed; totalCancelled += cancelled;
-return { key: row.group_key, label: row.group_label || genresMap[row.group_key] || row.group_key, confirmed, cancelled, total, share: total > 0 ? (cancelled / total) * 100 : 0 };
-}).sort((a, b) => b.share - a.share);
-const grandTotal = totalConfirmed + totalCancelled;
-document.getElementById('kpiTotal').textContent = grandTotal;
-document.getElementById('kpiCancelled').textContent = totalCancelled;
-document.getElementById('kpiShare').textContent = ${grandTotal > 0 ? ((totalCancelled / grandTotal) * 100).toFixed(1) : '0.0'}%;
-const tbody = document.getElementById('genreTableBody');
-tbody.innerHTML = enriched.length === 0 ? 'Нет данных по выбранному фильтру' : enriched.map(r => <tr><td><strong>${r.label}</strong> (${r.key})</td><td>${r.confirmed}</td><td>${r.cancelled}</td><td>${r.total}</td><td><span class="badge">${r.share.toFixed(1)}%</span></td></tr>).join('');
-const ctx = document.getElementById('genreChart').getContext('2d');
-if (genreChartInstance) genreChartInstance.destroy();
-genreChartInstance = new Chart(ctx, {
-type: 'bar',
-data: { labels: enriched.map(r => r.label), datasets: [{ label: 'Доля отмен (%)', data: enriched.map(r => Number(r.share.toFixed(2))), backgroundColor: '#ef4444cc', borderColor: '#dc2626', borderWidth: 1, borderRadius: 6 }] },
-options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100 } }, plugins: { tooltip: { callbacks: { afterLabel: (c) => Отменено: ${enriched[c.dataIndex].cancelled} из ${enriched[c.dataIndex].total} } } } }
-});
-}
-function renderDurationDistribution() {
-const selectedGenre = document.getElementById('genreFilter').value, unit = document.getElementById('timeUnit').value;
-const divisor = unit === 'days' ? 86400000 : 3600000, unitLabel = unit === 'days' ? 'дн.' : 'ч.';
-const filtered = cachedCancelled.filter(r => selectedGenre === 'all' || (eventsMap[r.event_id] && eventsMap[r.event_id].genre_code === selectedGenre));
-const durations = filtered.map(r => Math.max(0, (new Date(r.cancelled_at) - new Date(r.booked_at)) / divisor)).sort((a, b) => a - b);
-if (durations.length === 0) { document.getElementById('kpiAvgTime').textContent = 'Нет отмен'; }
-else {
-const avg = durations.reduce((s, v) => s + v, 0) / durations.length, mid = Math.floor(durations.length / 2);
-const median = durations.length % 2 !== 0 ? durations[mid] : (durations[mid - 1] + durations[mid]) / 2;
-document.getElementById('kpiAvgTime').textContent = ${avg.toFixed(1)} / ${median.toFixed(1)} ${unitLabel};
-}
-const buckets = unit === 'days'
-? [{ label: '< 1 дня', min: 0, max: 1 }, { label: '1–3 дня', min: 1, max: 3 }, { label: '3–7 дней', min: 3, max: 7 }, { label: '7–14 дней', min: 7, max: 14 }, { label: '> 14 дней', min: 14, max: Infinity }]
-: [{ label: '< 1 часа', min: 0, max: 1 }, { label: '1–6 часов', min: 1, max: 6 }, { label: '6–24 часа', min: 6, max: 24 }, { label: '1–3 суток', min: 24, max: 72 }, { label: '> 72 часов', min: 72, max: Infinity }];
-const ctx = document.getElementById('durationChart').getContext('2d');
-if (durationChartInstance) durationChartInstance.destroy();
-durationChartInstance = new Chart(ctx, {
-type: 'bar',
-data: { labels: buckets.map(b => b.label), datasets: [{ label: 'Количество отменённых броней', data: buckets.map(b => durations.filter(d => d >= b.min && d < b.max).length), backgroundColor: '#2563ebcc', borderColor: '#1d4ed8', borderWidth: 1, borderRadius: 6 }] },
-options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
-});
-}
-async function createAndCancelDemo() {
-try {
-showError('');
-const pubEvents = Object.values(eventsMap).filter(e => e.status === 'published' && e.available_tickets > 0);
-if (!pubEvents.length) throw new Error('Нет доступных published-событий.');
-const target = pubEvents[Math.floor(Math.random() * pubEvents.length)];
-const createRes = await fetch('/api/v1/reservations', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) }, body: JSON.stringify({ event_id: target.id, quantity: 1 }) });
-if (!createRes.ok) throw new Error(Ошибка создания брони: HTTP ${createRes.status});
-const created = await createRes.json();
-const cancelRes = await fetch(/api/v1/reservations/${created.id}, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'cancelled' }) });
-if (!cancelRes.ok) throw new Error(Ошибка отмены брони: HTTP ${cancelRes.status});
-await loadAll();
-} catch (err) { showError(err.message); }
-}
-document.getElementById('genreFilter').addEventListener('change', applyFiltersAndRender);
-document.getElementById('timeUnit').addEventListener('change', renderDurationDistribution);
-document.getElementById('eventStatusFilter').addEventListener('change', loadAll);
-loadAll();
-
-
+    .error-box { display:none; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; padding:12px 16px; border-radius:10px; margin-bottom:16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Анализ отмен бронирований (Вариант 43)</h1>
+      <p>Московская афиша — статистика отмен по жанрам и времени жизни бронирования</p>
+    </div>
+    <div class="status-bar">
+      <span><span class="dot" id="apiDot"></span> <span id="apiStatus">Проверка API...</span></span>
+      <a href="/docs" target="_blank" style="color:#93c5fd;text-decoration:none;">Swagger API ↗</a>
+    </div>
+  </header>
+  <div class="container">
+    <div id="errorBox" class="error-box"></div>
+    <div class="controls">
+      <div class="field">
+        <label for="genreFilter">Фильтр по жанру</label>
+        <select id="genreFilter"><option value="all">Все жанры</option></select>
+      </div>
+      <div class="field">
+        <label for="eventStatusFilter">Статус мероприятий</label>
+        <select id="eventStatusFilter">
+          <option value="">Все статусы</option>
+          <option value="published">Только published</option>
+          <option value="cancelled">Только cancelled</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="timeUnit">Единицы времени до отмены</label>
+        <select id="timeUnit">
+          <option value="hours">В часах</option>
+          <option value="days">В днях</option>
+        </select>
+      </div>
+      <button onclick="loadAll()">Обновить аналитику</button>
+      <button class="secondary" onclick="createAndCancelDemo()">+ Тестовая бронь и отмена</button>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="label">Всего бронирований</div><div class="value" id="kpiTotal">—</div></div>
+      <div class="kpi"><div class="label">Отменено бронирований</div><div class="value" id="kpiCancelled" style="color:var(--danger)">—</div></div>
+      <div class="kpi"><div class="label">Общая доля отмен</div><div class="value" id="kpiShare">—</div></div>
+      <div class="kpi"><div class="label">Среднее / медианное время до отмены</div><div class="value" id="kpiAvgTime" style="font-size:21px;">—</div></div>
+    </div>
+    <div class="charts-grid">
+      <div class="card">
+        <h2>Доля отмен по жанрам (%)</h2>
+        <p class="sub">Отношение отменённых броней ко всем броням в каждом жанре</p>
+        <div class="chart-box"><canvas id="genreChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Распределение времени от бронирования до отмены</h2>
+        <p class="sub">Интервал между созданием брони (booked_at) и её отменой (cancelled_at)</p>
+        <div class="chart-box"><canvas id="durationChart"></canvas></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Детализация отмен по жанрам</h2>
+      <p class="sub">Сводная таблица на основе /api/v1/analytics/reservations</p>
+      <table>
+        <thead><tr><th>Жанр</th><th>Подтверждено</th><th>Отменено</th><th>Всего броней</th><th>Доля отмен</th></tr></thead>
+        <tbody id="genreTableBody"><tr><td colspan="5">Загрузка данных...</td></tr></tbody>
+      </table>
+    </div>
+  </div>  <script>
+    let genreChartInstance = null, durationChartInstance = null;
+    let cachedAnalyticsRows = [], cachedCancelled = [], eventsMap = {}, genresMap = {};
+    function showError(msg) {
+      const box = document.getElementById('errorBox');
+      box.style.display = msg ? 'block' : 'none';
+      box.textContent = msg || '';
+    }
+    async function fetchAllPages(url) {
+      let page = 1, items = [];
+      while (true) {
+        const sep = url.includes('?') ? '&' : '?';
+        const res = await fetch(`${url}${sep}page=${page}&page_size=100`);
+        if (!res.ok) throw new Error(`Ошибка загрузки ${url}: HTTP ${res.status}`);
+        const json = await res.json();
+        items = items.concat(json.data || []);
+        if (!json.meta || items.length >= json.meta.total || (json.data || []).length === 0) break;
+        page++;
+      }
+      return items;
+    }
+    async function checkHealth() {
+      try {
+        const res = await fetch('/health/ready');
+        document.getElementById('apiDot').style.background = res.ok ? '#10b981' : '#f59e0b';
+        document.getElementById('apiStatus').textContent = res.ok ? 'Backend & DB готовы' : 'БД инициализируется...';
+      } catch {
+        document.getElementById('apiDot').style.background = '#ef4444';
+        document.getElementById('apiStatus').textContent = 'Нет связи с API';
+      }
+    }
+    async function loadAll() {
+      showError('');
+      await checkHealth();
+      try {
+        const statusParam = document.getElementById('eventStatusFilter').value;
+        const analyticsUrl = `/api/v1/analytics/reservations?group_by=genre&metrics=reservation_count,cancelled_count${statusParam ? `&status=${statusParam}` : ''}`;
+        const [genresRes, analyticsRes, eventsList, reservationsList] = await Promise.all([
+          fetch('/api/v1/meta/genres'), fetch(analyticsUrl), fetchAllPages('/api/v1/events'), fetchAllPages('/api/v1/reservations')
+        ]);
+        if (!analyticsRes.ok) throw new Error(`Аналитика недоступна (HTTP ${analyticsRes.status})`);
+        const genresJson = genresRes.ok ? await genresRes.json() : { data: [] };
+        genresMap = {};
+        const genreSelect = document.getElementById('genreFilter');
+        const currentSelected = genreSelect.value;
+        genreSelect.innerHTML = '<option value="all">Все жанры</option>';
+        (genresJson.data || []).forEach(g => {
+          genresMap[g.code] = g.name || g.label || g.code;
+          const opt = document.createElement('option');
+          opt.value = g.code; opt.textContent = `${genresMap[g.code]} (${g.code})`;
+          genreSelect.appendChild(opt);
+        });
+        if ([...genreSelect.options].some(o => o.value === currentSelected)) genreSelect.value = currentSelected;
+        eventsMap = {}; eventsList.forEach(ev => { eventsMap[ev.id] = ev; });
+        cachedAnalyticsRows = (await analyticsRes.json()).data || [];
+        cachedCancelled = reservationsList.filter(r => r.status === 'cancelled' && r.booked_at && r.cancelled_at);
+        applyFiltersAndRender();
+      } catch (err) { showError(err.message); }
+    }
+    function applyFiltersAndRender() {
+      renderGenreAnalytics();
+      renderDurationDistribution();
+    }
+    function renderGenreAnalytics() {
+      const selectedGenre = document.getElementById('genreFilter').value;
+      const filteredRows = selectedGenre === 'all' ? cachedAnalyticsRows : cachedAnalyticsRows.filter(row => row.group_key === selectedGenre);
+      let totalConfirmed = 0, totalCancelled = 0;
+      const enriched = filteredRows.map(row => {
+        const confirmed = Number(row.reservation_count || 0), cancelled = Number(row.cancelled_count || 0), total = confirmed + cancelled;
+        totalConfirmed += confirmed; totalCancelled += cancelled;
+        return { key: row.group_key, label: row.group_label || genresMap[row.group_key] || row.group_key, confirmed, cancelled, total, share: total > 0 ? (cancelled / total) * 100 : 0 };
+      }).sort((a, b) => b.share - a.share);
+      const grandTotal = totalConfirmed + totalCancelled;
+      document.getElementById('kpiTotal').textContent = grandTotal;
+      document.getElementById('kpiCancelled').textContent = totalCancelled;
+      document.getElementById('kpiShare').textContent = `${grandTotal > 0 ? ((totalCancelled / grandTotal) * 100).toFixed(1) : '0.0'}%`;
+      const tbody = document.getElementById('genreTableBody');
+      tbody.innerHTML = enriched.length === 0 ? '<tr><td colspan="5">Нет данных по выбранному фильтру</td></tr>' : enriched.map(r => `<tr><td><strong>${r.label}</strong> (${r.key})</td><td>${r.confirmed}</td><td>${r.cancelled}</td><td>${r.total}</td><td><span class="badge">${r.share.toFixed(1)}%</span></td></tr>`).join('');
+      const ctx = document.getElementById('genreChart').getContext('2d');
+      if (genreChartInstance) genreChartInstance.destroy();
+      genreChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: { labels: enriched.map(r => r.label), datasets: [{ label: 'Доля отмен (%)', data: enriched.map(r => Number(r.share.toFixed(2))), backgroundColor: '#ef4444cc', borderColor: '#dc2626', borderWidth: 1, borderRadius: 6 }] },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100 } }, plugins: { tooltip: { callbacks: { afterLabel: (c) => `Отменено: ${enriched[c.dataIndex].cancelled} из ${enriched[c.dataIndex].total}` } } } }
+      });
+    }
+    function renderDurationDistribution() {
+      const selectedGenre = document.getElementById('genreFilter').value, unit = document.getElementById('timeUnit').value;
+      const divisor = unit === 'days' ? 86400000 : 3600000, unitLabel = unit === 'days' ? 'дн.' : 'ч.';
+      const filtered = cachedCancelled.filter(r => selectedGenre === 'all' || (eventsMap[r.event_id] && eventsMap[r.event_id].genre_code === selectedGenre));
+      const durations = filtered.map(r => Math.max(0, (new Date(r.cancelled_at) - new Date(r.booked_at)) / divisor)).sort((a, b) => a - b);
+      if (durations.length === 0) { document.getElementById('kpiAvgTime').textContent = 'Нет отмен'; }
+      else {
+        const avg = durations.reduce((s, v) => s + v, 0) / durations.length, mid = Math.floor(durations.length / 2);
+        const median = durations.length % 2 !== 0 ? durations[mid] : (durations[mid - 1] + durations[mid]) / 2;
+        document.getElementById('kpiAvgTime').textContent = `${avg.toFixed(1)} / ${median.toFixed(1)} ${unitLabel}`;
+      }
+      const buckets = unit === 'days'
+        ? [{ label: '< 1 дня', min: 0, max: 1 }, { label: '1–3 дня', min: 1, max: 3 }, { label: '3–7 дней', min: 3, max: 7 }, { label: '7–14 дней', min: 7, max: 14 }, { label: '> 14 дней', min: 14, max: Infinity }]
+        : [{ label: '< 1 часа', min: 0, max: 1 }, { label: '1–6 часов', min: 1, max: 6 }, { label: '6–24 часа', min: 6, max: 24 }, { label: '1–3 суток', min: 24, max: 72 }, { label: '> 72 часов', min: 72, max: Infinity }];
+      const ctx = document.getElementById('durationChart').getContext('2d');
+      if (durationChartInstance) durationChartInstance.destroy();
+      durationChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: { labels: buckets.map(b => b.label), datasets: [{ label: 'Количество отменённых броней', data: buckets.map(b => durations.filter(d => d >= b.min && d < b.max).length), backgroundColor: '#2563ebcc', borderColor: '#1d4ed8', borderWidth: 1, borderRadius: 6 }] },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+      });
+    }
+    async function createAndCancelDemo() {
+      try {
+        showError('');
+        const pubEvents = Object.values(eventsMap).filter(e => e.status === 'published' && e.available_tickets > 0);
+        if (!pubEvents.length) throw new Error('Нет доступных published-событий.');
+        const target = pubEvents[Math.floor(Math.random() * pubEvents.length)];
+        const createRes = await fetch('/api/v1/reservations', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) }, body: JSON.stringify({ event_id: target.id, quantity: 1 }) });
+        if (!createRes.ok) throw new Error(`Ошибка создания брони: HTTP ${createRes.status}`);
+        const created = await createRes.json();
+        const cancelRes = await fetch(`/api/v1/reservations/${created.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'cancelled' }) });
+        if (!cancelRes.ok) throw new Error(`Ошибка отмены брони: HTTP ${cancelRes.status}`);
+        await loadAll();
+      } catch (err) { showError(err.message); }
+    }
+    document.getElementById('genreFilter').addEventListener('change', applyFiltersAndRender);
+    document.getElementById('timeUnit').addEventListener('change', renderDurationDistribution);
+    document.getElementById('eventStatusFilter').addEventListener('change', loadAll);
+    loadAll();
+  </script>
+</body>
+</html>
